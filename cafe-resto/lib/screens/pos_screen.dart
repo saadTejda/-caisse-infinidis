@@ -7,8 +7,10 @@ import '../api/api_client.dart';
 import '../api/api_error.dart';
 import '../db/list_cache.dart';
 import '../providers/app_providers.dart';
+import '../services/product_images.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/match_text.dart';
+import '../widgets/product_photo.dart';
 import 'pos_dialogs.dart';
 
 class PosScreen extends ConsumerStatefulWidget {
@@ -154,6 +156,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       _loading = false;
     });
     await _loadZones();
+    final products = catalog.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    ProductImages.prefetch(ref.read(dioProvider), products);
   }
 
   Future<void> _reloadCash() async {
@@ -920,7 +924,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               flex: 3,
               child: Stack(
                 children: [
-                  Positioned.fill(child: ColoredBox(color: color)),
+                  Positioned.fill(child: ProductPhoto(product: product, dio: ref.read(dioProvider), fallback: color)),
                   if (_stockOf(product) != null)
                     Positioned(
                       left: 8,

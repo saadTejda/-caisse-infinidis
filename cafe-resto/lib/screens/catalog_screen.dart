@@ -5,7 +5,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../api/api_client.dart';
 import '../api/api_error.dart';
+import '../providers/app_providers.dart';
+import '../services/product_images.dart';
 import '../theme/pos_theme.dart';
+import '../widgets/product_photo.dart';
 
 class CatalogScreen extends ConsumerStatefulWidget {
   const CatalogScreen({super.key});
@@ -36,10 +39,12 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
       final dio = ref.read(dioProvider);
       final categories = await dio.get('/api/v1/categories');
       final products = await dio.get('/api/v1/products');
+        final rows = apiList(products.data);
       setState(() {
         _categories = apiList(categories.data);
-        _products = apiList(products.data);
+        _products = rows;
       });
+      ProductImages.prefetch(dio, rows);
     } on DioException catch (error) {
       setState(() => _error = apiMessage(error));
     } finally {
@@ -220,6 +225,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
         'image': await MultipartFile.fromFile(file.path, filename: file.name),
       });
       await ref.read(dioProvider).post('/api/v1/products/${product['id']}/image', data: form);
+      await ProductImages.forget(product['id']);
       await _load();
     } on DioException catch (error) {
       _toast(apiMessage(error));
@@ -296,6 +302,14 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
       ),
       child: ListTile(
         onTap: () => _saveProduct(product),
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: ProductPhoto(product: product, dio: ref.read(dioProvider), fallback: const Color(0xFFE2E8F0)),
+          ),
+        ),
         title: Text('${product['name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
         subtitle: Text('${product['type']} · ${product['unit']}'),
         trailing: Row(
