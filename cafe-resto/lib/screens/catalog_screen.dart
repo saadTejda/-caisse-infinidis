@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../api/api_client.dart';
 import '../api/api_error.dart';
+import '../api/media_url.dart';
 import '../theme/pos_theme.dart';
 
 class CatalogScreen extends ConsumerStatefulWidget {
@@ -17,6 +18,7 @@ class CatalogScreen extends ConsumerStatefulWidget {
 class _CatalogScreenState extends ConsumerState<CatalogScreen> {
   List<Map<String, dynamic>> _categories = [];
   List<Map<String, dynamic>> _products = [];
+  String _apiHost = '';
   String? _error;
   bool _busy = false;
   String _query = '';
@@ -34,9 +36,11 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
     });
     try {
       final dio = ref.read(dioProvider);
+      final host = await ref.read(sessionStoreProvider).getHost() ?? '';
       final categories = await dio.get('/api/v1/categories');
       final products = await dio.get('/api/v1/products');
       setState(() {
+        _apiHost = host.replaceAll(RegExp(r'/+$'), '');
         _categories = apiList(categories.data);
         _products = apiList(products.data);
       });
@@ -283,6 +287,28 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
     );
   }
 
+  Widget _productThumb(Map<String, dynamic> product) {
+    final url = absoluteMediaUrl('${product['image_url'] ?? ''}', _apiHost);
+    if (url == null) {
+      return const CircleAvatar(child: Icon(Icons.image_outlined));
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Image.network(
+        url,
+        width: 48,
+        height: 48,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stack) => const SizedBox(
+          width: 48,
+          height: 48,
+          child: Icon(Icons.image_outlined),
+        ),
+      ),
+    );
+  }
+
   Widget _productRow(Map<String, dynamic> product) {
     final price = product['sale_price'];
     final stock = product['stock_quantity'] ?? product['stock'];
@@ -296,6 +322,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
       ),
       child: ListTile(
         onTap: () => _saveProduct(product),
+        leading: _productThumb(product),
         title: Text('${product['name']}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
         subtitle: Text('${product['type']} · ${product['unit']}'),
         trailing: Row(
