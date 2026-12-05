@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../api/api_client.dart';
 import '../api/api_error.dart';
+import '../api/media_url.dart';
 import '../db/list_cache.dart';
 import '../providers/app_providers.dart';
 import '../theme/pos_theme.dart';
@@ -91,6 +92,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
   List<Map<String, dynamic>> _zones = [];
   bool _loading = true;
   String? _error;
+  String _apiHost = '';
 
   static const _palette = <Color>[
     Color(0xFF3E6B4F),
@@ -144,8 +146,10 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     final catalog = await sync.catalog();
     final settings = await sync.settings();
     final cash = await sync.cashStatus();
+    final host = await ref.read(sessionStoreProvider).getHost() ?? '';
     if (!mounted) return;
     setState(() {
+      _apiHost = host.replaceAll(RegExp(r'/+$'), '');
       _catalog = catalog;
       _settings = settings;
       _cash = cash;
@@ -520,6 +524,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
           fallbackTotal: totalStr,
           footer: '${_settings['business.ticket_footer'] ?? ''}',
           logoUrl: '${_settings['business.logo_url'] ?? ''}',
+          apiHost: _apiHost,
           businessName: '${_settings['business.name'] ?? 'Caisse'}',
           offline: result['offline'] == true,
         ),
@@ -903,6 +908,21 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     );
   }
 
+  Widget _productPhoto(Map<String, dynamic> product, Color color) {
+    final url = absoluteMediaUrl('${product['image_url'] ?? ''}', _apiHost);
+    if (url == null) {
+      return ColoredBox(color: color);
+    }
+
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: (context, error, stack) => ColoredBox(color: color),
+      loadingBuilder: (context, child, progress) => progress == null ? child : ColoredBox(color: color),
+    );
+  }
+
   Widget _productCard(Map<String, dynamic> product) {
     final color = _tileColor(product);
     final price = double.tryParse('${product['sale_price']}'.replaceAll(',', '.')) ?? 0;
@@ -920,7 +940,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               flex: 3,
               child: Stack(
                 children: [
-                  Positioned.fill(child: ColoredBox(color: color)),
+                  Positioned.fill(child: _productPhoto(product, color)),
                   if (_stockOf(product) != null)
                     Positioned(
                       left: 8,
@@ -1288,6 +1308,7 @@ class _ReceiptDialog extends StatelessWidget {
     required this.fallbackTotal,
     required this.footer,
     required this.logoUrl,
+    required this.apiHost,
     required this.businessName,
     required this.offline,
   });
@@ -1297,6 +1318,7 @@ class _ReceiptDialog extends StatelessWidget {
   final String fallbackTotal;
   final String footer;
   final String logoUrl;
+  final String apiHost;
   final String businessName;
   final bool offline;
 
@@ -1306,7 +1328,7 @@ class _ReceiptDialog extends StatelessWidget {
     final items = order?['items'] is List ? order!['items'] as List : fallbackLines;
     final total = order?['total'] ?? fallbackTotal;
     final shownFooter = '${business['footer'] ?? footer}';
-    final shownLogo = '${business['logo_url'] ?? logoUrl}';
+    final shownLogo = absoluteMediaUrl('${business['logo_url'] ?? logoUrl}', apiHost) ?? '';
     return Dialog(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460, maxHeight: 640),
