@@ -22,7 +22,14 @@ class _ProductPhotoState extends State<ProductPhoto> {
   @override
   void initState() {
     super.initState();
+    ProductImages.updates.addListener(_load);
     _load();
+  }
+
+  @override
+  void dispose() {
+    ProductImages.updates.removeListener(_load);
+    super.dispose();
   }
 
   @override

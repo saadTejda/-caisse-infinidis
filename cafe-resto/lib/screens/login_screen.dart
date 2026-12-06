@@ -34,8 +34,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _loadHost() async {
-    final host = await ref.read(sessionStoreProvider).getHost();
-    if (mounted) setState(() => _host = host ?? '');
+    final store = ref.read(sessionStoreProvider);
+    final host = await store.getHost();
+    final email = await store.getEmail();
+    if (!mounted) return;
+    setState(() => _host = host ?? '');
+    if (email != null && email.isNotEmpty) _email.text = email;
   }
 
   void _openHost() {
@@ -67,6 +71,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
       await ref.read(sessionStoreProvider).setToken(token);
       await ref.read(sessionStoreProvider).setUser(user);
+      await ref.read(sessionStoreProvider).setEmail(_email.text.trim());
       ref.read(localeCodeProvider.notifier).state = user.locale;
       ref.read(staffUserProvider.notifier).state = user;
       if (user.can('pos.access')) {

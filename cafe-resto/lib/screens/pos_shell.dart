@@ -7,6 +7,7 @@ import '../auth/staff_user.dart';
 import '../l10n/caisse_text.dart';
 import '../providers/app_providers.dart';
 import '../services/print_service.dart';
+import '../services/product_images.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/pos_status_bar.dart';
 import 'business_settings_screen.dart';
@@ -115,6 +116,10 @@ class _PosShellState extends ConsumerState<PosShell> {
     try {
       final synced = await ref.read(orderQueueProvider).flush();
       if (_user.can('pos.access')) await ref.read(syncServiceProvider).bootstrap();
+      await ProductImages.clearMisses();
+      final catalog = await ref.read(syncServiceProvider).catalog();
+      final products = catalog.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+      await ProductImages.prefetch(ref.read(dioProvider), products);
       await _refreshHeader();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sync OK ($synced)')));

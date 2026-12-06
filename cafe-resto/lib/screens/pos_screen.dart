@@ -126,6 +126,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.refreshToken != widget.refreshToken) {
       _reloadCash();
+      _reloadCatalog();
     }
   }
 
@@ -158,6 +159,33 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     await _loadZones();
     final products = catalog.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
     ProductImages.prefetch(ref.read(dioProvider), products);
+  }
+
+  Future<void> _reloadCatalog() async {
+    final catalog = await ref.read(syncServiceProvider).catalog();
+    if (!mounted) return;
+    setState(() => _catalog = catalog);
+    final products = catalog.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    await ProductImages.prefetch(ref.read(dioProvider), products);
+  }
+
+  Future<void> _syncProducts() async {
+    final online = ref.read(onlineProvider).valueOrNull == true;
+    if (!online) {
+      setState(() => _error = 'Connectez-vous pour synchroniser les produits.');
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      await ref.read(syncServiceProvider).bootstrap();
+      await ProductImages.clearMisses();
+      await _reloadCatalog();
+      if (mounted) setState(() => _error = null);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Synchronisation des produits impossible.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _reloadCash() async {
@@ -676,9 +704,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         child: Row(
           children: [
             TextButton.icon(
-              onPressed: widget.onBack,
-              icon: const Icon(Icons.arrow_back, size: 18),
-              label: const Text('Retour'),
+              onPressed: _loading ? null : _syncProducts,
+              icon: const Icon(Icons.inventory_2_outlined, size: 18),
+              label: const Text('Produits'),
             ),
             PopupMenuButton<String>(
               tooltip: 'Actions',

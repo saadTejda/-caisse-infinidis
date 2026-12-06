@@ -16,6 +16,18 @@ class SessionStore {
     return prefs.getString(_kHost);
   }
 
+  Future<String?> getEmail() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('login_email');
+  }
+
+  Future<void> setEmail(String email) async {
+    final prefs = await SharedPreferences.getInstance();
+    final value = email.trim();
+    if (value.isEmpty) return;
+    await prefs.setString('login_email', value);
+  }
+
   Future<void> setHost(String host) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kHost, host.replaceAll(RegExp(r'/+$'), ''));

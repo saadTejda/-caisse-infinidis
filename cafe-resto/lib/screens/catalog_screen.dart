@@ -232,6 +232,25 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
     }
   }
 
+  Future<void> _syncProducts() async {
+    final online = ref.read(onlineProvider).valueOrNull == true;
+    if (!online) {
+      _toast('Connectez-vous pour synchroniser les produits.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await ref.read(syncServiceProvider).bootstrap();
+      await ProductImages.clearMisses();
+      await _load();
+      _toast('Produits et catégories synchronisés.');
+    } catch (_) {
+      _toast('Synchronisation des produits impossible.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   void _toast(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -270,6 +289,8 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
           children: [
             const Text('Produits', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
             const Spacer(),
+            FilledButton.icon(onPressed: _busy ? null : _syncProducts, icon: const Icon(Icons.sync), label: const Text('Synchroniser')),
+            const SizedBox(width: 8),
             FilledButton.icon(onPressed: () => _saveProduct(), icon: const Icon(Icons.add), label: const Text('Produit')),
           ],
         ),

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -8,6 +9,12 @@ import 'package:path_provider/path_provider.dart';
 String? productImageHint(Map<String, dynamic> product) {
   for (final key in const ['image_url', 'thumbnail_url', 'photo_url', 'picture_url', 'image_path', 'image', 'image_key']) {
     final value = product[key];
+    if (value is Map) {
+      final nested = value['url'] ?? value['path'] ?? value['image_url'];
+      final nestedText = '$nested'.trim();
+      if (nestedText.isNotEmpty && nestedText != 'null') return nestedText;
+      continue;
+    }
     if (value == true) return 'has_image';
     final text = '$value'.trim();
     if (text.isEmpty || text == 'null' || text == 'false') continue;
@@ -28,6 +35,7 @@ bool looksLikeImage(List<int> bytes) {
 }
 
 class ProductImages {
+  static final updates = ValueNotifier<int>(0);
   static final _pending = <String, Future<File?>>{};
 
   static String _token(Map<String, dynamic> product) {
@@ -44,7 +52,7 @@ class ProductImages {
   }
 
   static Future<File?> fileFor(Dio dio, Map<String, dynamic> product) {
-    final id = '${product['id'] ?? ''}';
+    final id = '${product['id'] ?? product['product_id'] ?? ''}';
     if (id.isEmpty) return Future.value(null);
     final key = '${id}_${_token(product)}';
     return _pending[key] ??= _safe(dio, product, key).whenComplete(() => _pending.remove(key));
@@ -73,8 +81,9 @@ class ProductImages {
   static Future<void> prefetch(Dio dio, List<Map<String, dynamic>> products) async {
     try {
       for (final product in products) {
-        await fileFor(dio, product);
-      }
+      await fileFor(dio, product);
+    }
+    updates.value++;
     } catch (_) {}
   }
 
@@ -91,7 +100,21 @@ class ProductImages {
     }
     await file.writeAsBytes(bytes, flush: true);
     if (await missing.exists()) await missing.delete();
+    updates.value++;
     return file;
+  }
+
+  static Future<void> clearMisses() async {
+    try {
+      final folder = await _dir();
+      await for (final entry in folder.list()) {
+        if (entry is File && entry.path.endsWith('.none')) {
+          try {
+            await entry.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
   }
 
   static Future<List<int>?> _download(Dio dio, Map<String, dynamic> product) async {
@@ -107,7 +130,7 @@ class ProductImages {
       final stored = await _dioGet(dio, '/$hint');
       if (stored != null) return stored;
     }
-    final id = product['id'];
+    final id = product['id'] ?? product['product_id'];
     if (id == null) return null;
     return _dioGet(dio, '/api/v1/products/$id/image');
   }
