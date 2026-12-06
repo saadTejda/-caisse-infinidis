@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart';
 import '../services/product_images.dart';
 
 class ProductPhoto extends StatefulWidget {
@@ -18,6 +19,7 @@ class ProductPhoto extends StatefulWidget {
 
 class _ProductPhotoState extends State<ProductPhoto> {
   File? _file;
+  String? _url;
 
   @override
   void initState() {
@@ -37,24 +39,45 @@ class _ProductPhotoState extends State<ProductPhoto> {
     super.didUpdateWidget(oldWidget);
     if ('${oldWidget.product['id']}' != '${widget.product['id']}' || productImageHint(oldWidget.product) != productImageHint(widget.product)) {
       _file = null;
+      _url = null;
       _load();
     }
   }
 
   Future<void> _load() async {
+    String? host;
+    try {
+      host = await SessionStore().getHost();
+    } catch (_) {}
+    final url = absoluteProductImageUrl(host, widget.product);
     final file = await ProductImages.fileFor(widget.dio, widget.product);
-    if (!mounted || file == null) return;
-    setState(() => _file = file);
+    if (!mounted) return;
+    setState(() {
+      _url = url;
+      _file = file;
+    });
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _cachedOrColor() {
     final file = _file;
     if (file == null) return ColoredBox(color: widget.fallback);
     return Image.file(
       file,
       fit: BoxFit.cover,
       errorBuilder: (context, error, stack) => ColoredBox(color: widget.fallback),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = _url;
+    if (url == null) return _cachedOrColor();
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: (context, error, stack) => _cachedOrColor(),
+      loadingBuilder: (context, child, progress) => progress == null ? child : _cachedOrColor(),
     );
   }
 }

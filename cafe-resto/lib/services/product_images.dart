@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+
+import '../api/api_client.dart';
 
 /// Indice d’image envoyé par le catalogue : adresse, chemin, ou simple présence.
 String? productImageHint(Map<String, dynamic> product) {
@@ -64,6 +67,21 @@ String? _urlFrom(dynamic value) {
   return null;
 }
 
+/// Adresse affichable : une URL déjà absolue, ou le chemin `/storage/...` collé à l’hôte.
+String? absoluteProductImageUrl(String? host, Map<String, dynamic> product) {
+  final hint = productImageHint(product);
+  if (hint == null || hint == 'has_image') return null;
+  if (hint.startsWith('http://') || hint.startsWith('https://')) return hint;
+  var path = hint;
+  if (!path.startsWith('/')) {
+    if (!path.contains('/')) return null;
+    path = '/$path';
+  }
+  final base = (host ?? '').trim().replaceAll(RegExp(r'/+$'), '');
+  if (base.isEmpty) return null;
+  return '$base$path';
+}
+
 bool looksLikeImage(List<int> bytes) {
   if (bytes.length < 8) return false;
   if (bytes[0] == 0xFF && bytes[1] == 0xD8) return true;
@@ -94,12 +112,12 @@ class ProductImages {
     final id = '${product['id'] ?? product['product_id'] ?? ''}';
     if (id.isEmpty) return Future.value(null);
     final key = '${id}_${_token(product)}';
-    return _pending[key] ??= _safe(dio, product, key).whenComplete(() => _pending.remove(key));
+    return _pending[key] ??= _safe(product, key).whenComplete(() => _pending.remove(key));
   }
 
-  static Future<File?> _safe(Dio dio, Map<String, dynamic> product, String key) async {
+  static Future<File?> _safe(Map<String, dynamic> product, String key) async {
     try {
-      return await _load(dio, product, key);
+      return await _load(product, key);
     } catch (_) {
       return null;
     }
@@ -145,15 +163,30 @@ class ProductImages {
     return count;
   }
 
-  static Future<File?> _load(Dio dio, Map<String, dynamic> product, String key) async {
+  static Future<File?> _load(Map<String, dynamic> product, String key) async {
     final folder = await _dir();
     final file = File(p.join(folder.path, key));
-    if (await file.exists() && await file.length() > 32) return file;
-    final bytes = await _download(dio, product);
-    if (bytes == null) return null;
+    if (await _fileIsImage(file)) return file;
+    if (await file.exists()) {
+      try {
+        await file.delete();
+      } catch (_) {}
+    }
+    final bytes = await _download(product);
+    if (bytes == null || !looksLikeImage(bytes)) return null;
     await file.writeAsBytes(bytes, flush: true);
     updates.value++;
     return file;
+  }
+
+  static Future<bool> _fileIsImage(File file) async {
+    try {
+      if (!await file.exists() || await file.length() <= 32) return false;
+      final head = await file.openRead(0, 16).fold<List<int>>(<int>[], (bytes, chunk) => bytes..addAll(chunk));
+      return looksLikeImage(head);
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<void> clearMisses() async {
@@ -169,54 +202,46 @@ class ProductImages {
     } catch (_) {}
   }
 
-  static Future<List<int>?> _download(Dio dio, Map<String, dynamic> product) async {
-    final hint = productImageHint(product);
-    if (hint != null && hint != 'has_image') {
-      var location = hint;
-      if (!location.startsWith('http://') && !location.startsWith('https://') && !location.startsWith('/')) {
-        if (location.contains('/')) location = '/$location';
-      }
-      final fromHint = await _readLocation(dio, location, publicFile: _isPublicFile(location));
-      if (fromHint != null) return fromHint;
+  static Future<List<int>?> _download(Map<String, dynamic> product) async {
+    final store = SessionStore();
+    final host = (await store.getHost())?.trim().replaceAll(RegExp(r'/+$'), '');
+    final url = absoluteProductImageUrl(host, product);
+    if (url != null) {
+      final fromFile = await _plainGet(Uri.parse(url));
+      if (fromFile != null && looksLikeImage(fromFile)) return fromFile;
     }
     final id = product['id'] ?? product['product_id'];
-    if (id == null) return null;
-    return _readLocation(dio, '/api/v1/products/$id/image');
+    if (id == null || host == null || host.isEmpty) return null;
+    final token = await store.getToken();
+    return _plainGet(Uri.parse('$host/api/v1/products/$id/image'), token: token, asApi: true);
   }
 
-  static bool _isPublicFile(String location) {
-    return location.contains('/storage/') || location.startsWith('http://') || location.startsWith('https://');
-  }
-
-  static Future<List<int>?> _readLocation(Dio dio, String location, {int depth = 0, bool publicFile = false}) async {
-    if (depth > 2) return null;
-    final bytes = await _dioGet(dio, location, skipAuth: publicFile || _isPublicFile(location));
-    if (bytes == null) return null;
-    if (looksLikeImage(bytes)) return bytes;
-    final next = imageUrlFromBody(bytes);
-    if (next == null || next == location) return null;
-    return _readLocation(dio, next, depth: depth + 1);
-  }
-
-  static Future<List<int>?> _dioGet(Dio dio, String path, {bool skipAuth = false}) async {
+  /// Fichier public sans jeton ni cookie. L’API image garde `Accept: application/json`.
+  static Future<List<int>?> _plainGet(Uri uri, {String? token, bool asApi = false}) async {
+    final client = HttpClient();
     try {
-      final response = await dio.get<List<int>>(
-        path,
-        options: Options(
-          responseType: ResponseType.bytes,
-          sendTimeout: const Duration(seconds: 8),
-          receiveTimeout: const Duration(seconds: 8),
-          extra: {'skipAuth': skipAuth},
-          headers: const {
-            'Accept': 'image/*,*/*',
-            'Content-Type': '',
-          },
-          validateStatus: (code) => code != null && code < 500,
-        ),
-      );
-      if (response.statusCode != 200 || response.data == null) return null;
-      return response.data;
-    } catch (_) {}
-    return null;
+      client.connectionTimeout = const Duration(seconds: 8);
+      final request = await client.getUrl(uri).timeout(const Duration(seconds: 8));
+      request.followRedirects = true;
+      request.headers.set(HttpHeaders.acceptHeader, asApi ? 'application/json' : '*/*');
+      if (asApi && token != null && token.isNotEmpty) {
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      }
+      final response = await request.close().timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) {
+        await response.drain<void>();
+        return null;
+      }
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in response.timeout(const Duration(seconds: 12))) {
+        builder.add(chunk);
+      }
+      final bytes = builder.takeBytes();
+      return looksLikeImage(bytes) ? bytes : null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
   }
 }

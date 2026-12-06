@@ -12,4 +12,17 @@ void main() {
     expect(looksLikeImage([0xFF, 0xD8, 0, 0, 0, 0, 0, 0]), isTrue);
     expect(looksLikeImage([1, 2, 3]), isFalse);
   });
+
+  test('un chemin /storage devient l’adresse du site', () {
+    expect(
+      absoluteProductImageUrl('https://lo9ma.saadtejda.com', {'image_url': '/storage/products/a.jpg'}),
+      'https://lo9ma.saadtejda.com/storage/products/a.jpg',
+    );
+    expect(
+      absoluteProductImageUrl('https://lo9ma.saadtejda.com/', {'image_url': 'https://lo9ma.saadtejda.com/storage/products/a.jpg'}),
+      'https://lo9ma.saadtejda.com/storage/products/a.jpg',
+    );
+    expect(absoluteProductImageUrl('https://lo9ma.saadtejda.com', {'image_key': 'abc'}), isNull);
+    expect(absoluteProductImageUrl(null, {'image_url': '/storage/products/a.jpg'}), isNull);
+  });
 }
