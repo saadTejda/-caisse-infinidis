@@ -91,7 +91,7 @@ final dioProvider = Provider<Dio>((ref) {
         if (host != null && host.isNotEmpty) {
           options.baseUrl = host;
         }
-        if (token != null && token.isNotEmpty) {
+        if (token != null && token.isNotEmpty && options.extra['skipAuth'] != true) {
           options.headers['Authorization'] = 'Bearer $token';
         }
         handler.next(options);

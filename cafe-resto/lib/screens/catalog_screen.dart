@@ -258,9 +258,14 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
       setState(() {
         _categories = fresh.categories;
         _products = fresh.products;
+        _busy = false;
       });
-      final count = await ProductImages.prefetch(ref.read(dioProvider), fresh.products);
-      _toast(count == 0 ? 'Aucune photo reçue du serveur.' : 'Produits synchronisés · $count photo${count > 1 ? 's' : ''}.');
+      final messenger = ScaffoldMessenger.of(context);
+      ProductImages.prefetch(ref.read(dioProvider), fresh.products).then((count) {
+        if (!mounted) return;
+        messenger.showSnackBar(SnackBar(content: Text(count == 0 ? 'Aucune photo reçue du serveur.' : 'Produits synchronisés · $count photo${count > 1 ? 's' : ''}.')));
+      });
+      return;
     } catch (_) {
       _toast('Synchronisation des produits impossible.');
     } finally {

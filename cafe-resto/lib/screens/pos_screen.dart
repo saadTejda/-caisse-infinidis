@@ -182,11 +182,17 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       await ProductImages.clearMisses();
       await ProductImages.keepOnly(fresh.products.map((product) => product['id']));
       if (!mounted) return;
-      setState(() => _catalog = fresh.products);
-      final count = await ProductImages.prefetch(ref.read(dioProvider), fresh.products);
-      if (!mounted) return;
-      setState(() => _error = null);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_photoMessage(count))));
+      setState(() {
+        _catalog = fresh.products;
+        _loading = false;
+        _error = null;
+      });
+      final messenger = ScaffoldMessenger.of(context);
+      ProductImages.prefetch(ref.read(dioProvider), fresh.products).then((count) {
+        if (!mounted) return;
+        messenger.showSnackBar(SnackBar(content: Text(_photoMessage(count))));
+      });
+      return;
     } catch (_) {
       if (mounted) setState(() => _error = 'Synchronisation des produits impossible.');
     } finally {

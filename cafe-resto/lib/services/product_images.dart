@@ -173,10 +173,10 @@ class ProductImages {
     final hint = productImageHint(product);
     if (hint != null && hint != 'has_image') {
       var location = hint;
-      if (location.contains('/') && !location.startsWith('http://') && !location.startsWith('https://') && !location.startsWith('/')) {
-        location = '/$location';
+      if (!location.startsWith('http://') && !location.startsWith('https://') && !location.startsWith('/')) {
+        if (location.contains('/')) location = '/$location';
       }
-      final fromHint = await _readLocation(dio, location);
+      final fromHint = await _readLocation(dio, location, publicFile: _isPublicFile(location));
       if (fromHint != null) return fromHint;
     }
     final id = product['id'] ?? product['product_id'];
@@ -184,9 +184,13 @@ class ProductImages {
     return _readLocation(dio, '/api/v1/products/$id/image');
   }
 
-  static Future<List<int>?> _readLocation(Dio dio, String location, {int depth = 0}) async {
+  static bool _isPublicFile(String location) {
+    return location.contains('/storage/') || location.startsWith('http://') || location.startsWith('https://');
+  }
+
+  static Future<List<int>?> _readLocation(Dio dio, String location, {int depth = 0, bool publicFile = false}) async {
     if (depth > 2) return null;
-    final bytes = await _dioGet(dio, location);
+    final bytes = await _dioGet(dio, location, skipAuth: publicFile || _isPublicFile(location));
     if (bytes == null) return null;
     if (looksLikeImage(bytes)) return bytes;
     final next = imageUrlFromBody(bytes);
@@ -194,12 +198,15 @@ class ProductImages {
     return _readLocation(dio, next, depth: depth + 1);
   }
 
-  static Future<List<int>?> _dioGet(Dio dio, String path) async {
+  static Future<List<int>?> _dioGet(Dio dio, String path, {bool skipAuth = false}) async {
     try {
       final response = await dio.get<List<int>>(
         path,
         options: Options(
           responseType: ResponseType.bytes,
+          sendTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 8),
+          extra: {'skipAuth': skipAuth},
           headers: const {
             'Accept': 'image/*,*/*',
             'Content-Type': '',
@@ -207,7 +214,7 @@ class ProductImages {
           validateStatus: (code) => code != null && code < 500,
         ),
       );
-      if (response.statusCode != 200) return null;
+      if (response.statusCode != 200 || response.data == null) return null;
       return response.data;
     } catch (_) {}
     return null;

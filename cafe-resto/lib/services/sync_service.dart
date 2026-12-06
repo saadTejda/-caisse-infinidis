@@ -47,8 +47,8 @@ class SyncService {
 
   /// Remplace tout le catalogue local par les listes du site.
   Future<({List<Map<String, dynamic>> products, List<Map<String, dynamic>> categories})> replaceWebCatalog() async {
-    final categories = apiList((await _dio.get('/api/v1/categories')).data);
-    final products = apiList((await _dio.get('/api/v1/products')).data);
+    final products = apiList((await _dio.get('/api/v1/products')).data).where(_active).toList();
+    final categories = apiList((await _dio.get('/api/v1/categories')).data).where(_active).toList();
     final names = {for (final category in categories) '${category['id']}': '${category['name'] ?? ''}'};
     final positions = {for (final category in categories) '${category['id']}': category['position'] ?? category['sort']};
     final normalized = [
@@ -69,6 +69,11 @@ class SyncService {
       }
     } catch (_) {}
     return (products: normalized, categories: categories);
+  }
+
+  bool _active(Map<String, dynamic> item) {
+    final value = item['is_active'];
+    return value != false && value != 0 && value != '0' && value != 'false';
   }
 
   Future<Map<String, dynamic>> settings() async {
