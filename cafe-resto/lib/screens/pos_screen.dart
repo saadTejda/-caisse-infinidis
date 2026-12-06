@@ -180,13 +180,18 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       await ref.read(syncServiceProvider).bootstrap();
       await ProductImages.clearMisses();
       await _reloadCatalog();
-      if (mounted) setState(() => _error = null);
+      final count = await ProductImages.prefetch(ref.read(dioProvider), _catalog.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList());
+      if (!mounted) return;
+      setState(() => _error = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_photoMessage(count))));
     } catch (_) {
       if (mounted) setState(() => _error = 'Synchronisation des produits impossible.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
+
+  String _photoMessage(int count) => count == 0 ? 'Aucune photo reçue du serveur.' : (count == 1 ? '1 photo' : '$count photos');
 
   Future<void> _reloadCash() async {
     final cash = await ref.read(syncServiceProvider).cashStatus();

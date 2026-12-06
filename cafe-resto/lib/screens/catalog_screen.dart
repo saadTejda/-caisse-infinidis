@@ -243,7 +243,8 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
       await ref.read(syncServiceProvider).bootstrap();
       await ProductImages.clearMisses();
       await _load();
-      _toast('Produits et catégories synchronisés.');
+      final count = await ProductImages.prefetch(ref.read(dioProvider), _products);
+      _toast(count == 0 ? 'Aucune photo reçue du serveur.' : 'Produits synchronisés · $count photo${count > 1 ? 's' : ''}.');
     } catch (_) {
       _toast('Synchronisation des produits impossible.');
     } finally {

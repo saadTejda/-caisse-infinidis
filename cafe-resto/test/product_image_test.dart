@@ -5,8 +5,10 @@ void main() {
   test('une adresse ou une clé d’image est reconnue', () {
     expect(productImageHint({'image_url': 'https://cafe.test/a.jpg'}), 'https://cafe.test/a.jpg');
     expect(productImageHint({'image_key': 'abc'}), 'abc');
+    expect(productImageHint({'images': [{'url': '/storage/a.jpg'}]}), '/storage/a.jpg');
     expect(productImageHint({'has_image': true}), 'has_image');
     expect(productImageHint({'name': 'Espresso'}), isNull);
+    expect(imageUrlFromBody('{"data":{"image_url":"https://cafe.test/a.jpg"}}'.codeUnits), 'https://cafe.test/a.jpg');
     expect(looksLikeImage([0xFF, 0xD8, 0, 0, 0, 0, 0, 0]), isTrue);
     expect(looksLikeImage([1, 2, 3]), isFalse);
   });

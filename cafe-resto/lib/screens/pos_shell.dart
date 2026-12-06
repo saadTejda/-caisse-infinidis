@@ -119,10 +119,10 @@ class _PosShellState extends ConsumerState<PosShell> {
       await ProductImages.clearMisses();
       final catalog = await ref.read(syncServiceProvider).catalog();
       final products = catalog.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
-      await ProductImages.prefetch(ref.read(dioProvider), products);
+      final count = await ProductImages.prefetch(ref.read(dioProvider), products);
       await _refreshHeader();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sync OK ($synced)')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sync OK ($synced) · ${count == 0 ? 'aucune photo' : '$count photo${count > 1 ? 's' : ''}'}')));
       setState(() => _refreshToken++);
     } catch (error) {
       if (!mounted) return;

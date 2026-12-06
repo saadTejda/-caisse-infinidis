@@ -38,8 +38,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final host = await store.getHost();
     final email = await store.getEmail();
     if (!mounted) return;
-    setState(() => _host = host ?? '');
-    if (email != null && email.isNotEmpty) _email.text = email;
+    setState(() {
+      _host = host ?? '';
+      if (email != null && email.isNotEmpty) _email.text = email;
+    });
   }
 
   void _openHost() {
@@ -158,6 +160,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       decoration: const InputDecoration(labelText: 'E-mail'),
                       keyboardType: TextInputType.emailAddress,
                       autocorrect: false,
+                      onChanged: (value) => ref.read(sessionStoreProvider).setEmail(value),
                     ),
                     const SizedBox(height: 12),
                     TextField(

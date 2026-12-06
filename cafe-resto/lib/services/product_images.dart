@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -7,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 /// Indice d’image envoyé par le catalogue : adresse, chemin, ou simple présence.
 String? productImageHint(Map<String, dynamic> product) {
-  for (final key in const ['image_url', 'thumbnail_url', 'photo_url', 'picture_url', 'image_path', 'image', 'image_key']) {
+  for (final key in const ['image_url', 'thumbnail_url', 'photo_url', 'picture_url', 'image_path', 'image', 'url', 'image_key']) {
     final value = product[key];
     if (value is Map) {
       final nested = value['url'] ?? value['path'] ?? value['image_url'];
@@ -22,6 +23,44 @@ String? productImageHint(Map<String, dynamic> product) {
   }
   final flag = product['has_image'];
   if (flag == true || flag == 1 || flag == '1') return 'has_image';
+  for (final key in const ['media', 'images']) {
+    final nested = _hintFrom(product[key]);
+    if (nested != null) return nested;
+  }
+  return null;
+}
+
+String? _hintFrom(dynamic value) {
+  if (value is String && value.trim().isNotEmpty && value.trim() != 'null') return value.trim();
+  if (value is Map) {
+    return productImageHint(Map<String, dynamic>.from(value));
+  }
+  if (value is List && value.isNotEmpty) return _hintFrom(value.first);
+  return null;
+}
+
+/// Adresse d’image cachée dans un JSON (`image_url`, `url` ou `data.url`).
+String? imageUrlFromBody(List<int> bytes) {
+  try {
+    final decoded = jsonDecode(utf8.decode(bytes));
+    return _urlFrom(decoded);
+  } catch (_) {
+    return null;
+  }
+}
+
+String? _urlFrom(dynamic value) {
+  if (value is String) {
+    final text = value.trim();
+    if (text.startsWith('http://') || text.startsWith('https://') || text.startsWith('/')) return text;
+  }
+  if (value is Map) {
+    for (final key in const ['image_url', 'url', 'path']) {
+      final found = _urlFrom(value[key]);
+      if (found != null) return found;
+    }
+    return _urlFrom(value['data']);
+  }
   return null;
 }
 
@@ -78,28 +117,26 @@ class ProductImages {
     }
   }
 
-  static Future<void> prefetch(Dio dio, List<Map<String, dynamic>> products) async {
+  static Future<int> prefetch(Dio dio, List<Map<String, dynamic>> products) async {
+    var count = 0;
     try {
+      await clearMisses();
       for (final product in products) {
-      await fileFor(dio, product);
-    }
-    updates.value++;
+        final file = await fileFor(dio, product);
+        if (file != null) count++;
+      }
+      updates.value++;
     } catch (_) {}
+    return count;
   }
 
   static Future<File?> _load(Dio dio, Map<String, dynamic> product, String key) async {
     final folder = await _dir();
     final file = File(p.join(folder.path, key));
-    final missing = File(p.join(folder.path, '$key.none'));
     if (await file.exists() && await file.length() > 32) return file;
-    if (await missing.exists()) return null;
     final bytes = await _download(dio, product);
-    if (bytes == null) {
-      await missing.writeAsBytes(const []);
-      return null;
-    }
+    if (bytes == null) return null;
     await file.writeAsBytes(bytes, flush: true);
-    if (await missing.exists()) await missing.delete();
     updates.value++;
     return file;
   }
@@ -119,20 +156,27 @@ class ProductImages {
 
   static Future<List<int>?> _download(Dio dio, Map<String, dynamic> product) async {
     final hint = productImageHint(product);
-    if (hint != null && (hint.startsWith('http://') || hint.startsWith('https://'))) {
-      final direct = await _plainGet(hint);
-      if (direct != null) return direct;
-    }
-    if (hint != null && hint.startsWith('/')) {
-      final stored = await _dioGet(dio, hint);
-      if (stored != null) return stored;
-    } else if (hint != null && hint.contains('/') && hint != 'has_image') {
-      final stored = await _dioGet(dio, '/$hint');
-      if (stored != null) return stored;
+    if (hint != null && hint != 'has_image') {
+      var location = hint;
+      if (location.contains('/') && !location.startsWith('http://') && !location.startsWith('https://') && !location.startsWith('/')) {
+        location = '/$location';
+      }
+      final fromHint = await _readLocation(dio, location);
+      if (fromHint != null) return fromHint;
     }
     final id = product['id'] ?? product['product_id'];
     if (id == null) return null;
-    return _dioGet(dio, '/api/v1/products/$id/image');
+    return _readLocation(dio, '/api/v1/products/$id/image');
+  }
+
+  static Future<List<int>?> _readLocation(Dio dio, String location, {int depth = 0}) async {
+    if (depth > 2) return null;
+    final bytes = await _dioGet(dio, location);
+    if (bytes == null) return null;
+    if (looksLikeImage(bytes)) return bytes;
+    final next = imageUrlFromBody(bytes);
+    if (next == null || next == location) return null;
+    return _readLocation(dio, next, depth: depth + 1);
   }
 
   static Future<List<int>?> _dioGet(Dio dio, String path) async {
@@ -141,28 +185,16 @@ class ProductImages {
         path,
         options: Options(
           responseType: ResponseType.bytes,
+          headers: const {
+            'Accept': 'image/*,*/*',
+            'Content-Type': '',
+          },
           validateStatus: (code) => code != null && code < 500,
         ),
       );
-      final bytes = response.data;
-      if (response.statusCode == 200 && bytes != null && looksLikeImage(bytes)) return bytes;
+      if (response.statusCode != 200) return null;
+      return response.data;
     } catch (_) {}
     return null;
-  }
-
-  static Future<List<int>?> _plainGet(String url) async {
-    final client = HttpClient();
-    try {
-      final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
-      final response = await request.close().timeout(const Duration(seconds: 20));
-      if (response.statusCode != 200) return null;
-      final bytes = await response.fold<List<int>>(<int>[], (list, chunk) => list..addAll(chunk));
-      if (!looksLikeImage(bytes)) return null;
-      return bytes;
-    } catch (_) {
-      return null;
-    } finally {
-      client.close(force: true);
-    }
   }
 }
