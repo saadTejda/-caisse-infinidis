@@ -166,7 +166,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     if (!mounted) return;
     setState(() => _catalog = catalog);
     final products = catalog.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
-    await ProductImages.prefetch(ref.read(dioProvider), products);
+    ProductImages.prefetch(ref.read(dioProvider), products);
   }
 
   Future<void> _syncProducts() async {

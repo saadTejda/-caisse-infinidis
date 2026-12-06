@@ -67,20 +67,20 @@ String? _urlFrom(dynamic value) {
   return null;
 }
 
-/// Adresse affichable : une URL déjà absolue, ou le chemin `/storage/...` collé à l’hôte.
-String? absoluteProductImageUrl(String? host, Map<String, dynamic> product) {
-  final hint = productImageHint(product);
-  if (hint == null || hint == 'has_image') return null;
-  if (hint.startsWith('http://') || hint.startsWith('https://')) return hint;
-  var path = hint;
-  if (!path.startsWith('/')) {
-    if (!path.contains('/')) return null;
-    path = '/$path';
-  }
+/// Adresse d’affichage. Une URL `https://` est gardée telle quelle. Un ancien chemin `/storage/...` est collé à l’hôte, une seule fois.
+String? displayImageUrl(String? host, Map<String, dynamic> product) {
+  final raw = product['image_url'];
+  if (raw is! String) return null;
+  final text = raw.trim();
+  if (text.isEmpty || text == 'null' || text == 'false') return null;
+  if (text.startsWith('http://') || text.startsWith('https://')) return text;
+  if (!text.startsWith('/')) return null;
   final base = (host ?? '').trim().replaceAll(RegExp(r'/+$'), '');
   if (base.isEmpty) return null;
-  return '$base$path';
+  return '$base$text';
 }
+
+String? absoluteProductImageUrl(String? host, Map<String, dynamic> product) => displayImageUrl(host, product);
 
 bool looksLikeImage(List<int> bytes) {
   if (bytes.length < 8) return false;
@@ -210,23 +210,17 @@ class ProductImages {
       final fromFile = await _plainGet(Uri.parse(url));
       if (fromFile != null && looksLikeImage(fromFile)) return fromFile;
     }
-    final id = product['id'] ?? product['product_id'];
-    if (id == null || host == null || host.isEmpty) return null;
-    final token = await store.getToken();
-    return _plainGet(Uri.parse('$host/api/v1/products/$id/image'), token: token, asApi: true);
+    return null;
   }
 
-  /// Fichier public sans jeton ni cookie. L’API image garde `Accept: application/json`.
-  static Future<List<int>?> _plainGet(Uri uri, {String? token, bool asApi = false}) async {
+  /// Fichier public `/storage/...` sans jeton ni cookie.
+  static Future<List<int>?> _plainGet(Uri uri) async {
     final client = HttpClient();
     try {
       client.connectionTimeout = const Duration(seconds: 8);
       final request = await client.getUrl(uri).timeout(const Duration(seconds: 8));
       request.followRedirects = true;
-      request.headers.set(HttpHeaders.acceptHeader, asApi ? 'application/json' : '*/*');
-      if (asApi && token != null && token.isNotEmpty) {
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
+      request.headers.set(HttpHeaders.acceptHeader, '*/*');
       final response = await request.close().timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) {
         await response.drain<void>();

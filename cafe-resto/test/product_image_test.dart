@@ -25,4 +25,16 @@ void main() {
     expect(absoluteProductImageUrl('https://lo9ma.saadtejda.com', {'image_key': 'abc'}), isNull);
     expect(absoluteProductImageUrl(null, {'image_url': '/storage/products/a.jpg'}), isNull);
   });
+
+  test('1 PILON garde son image_url https sans la modifier', () {
+    const url = 'https://lo9ma.saadtejda.com/storage/products/koed43MAs6VHKYbexbi7c1KOEWXOR8Y782JuTQYv.jpg';
+    final product = {'id': 45, 'name': '1 PILON', 'image_url': url, 'image': url};
+    expect(displayImageUrl(null, product), url);
+    expect(displayImageUrl('https://autre.exemple', product), url);
+    expect(displayImageUrl('https://lo9ma.saadtejda.com', {'id': 45, 'name': '1 PILON', 'image_url': ''}), isNull);
+    expect(
+      displayImageUrl('https://lo9ma.saadtejda.com/', {'image_url': '/storage/products/a.jpg'}),
+      'https://lo9ma.saadtejda.com/storage/products/a.jpg',
+    );
+  });
 }

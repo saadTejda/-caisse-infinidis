@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
@@ -18,66 +16,50 @@ class ProductPhoto extends StatefulWidget {
 }
 
 class _ProductPhotoState extends State<ProductPhoto> {
-  File? _file;
   String? _url;
 
   @override
   void initState() {
     super.initState();
-    ProductImages.updates.addListener(_load);
-    _load();
-  }
-
-  @override
-  void dispose() {
-    ProductImages.updates.removeListener(_load);
-    super.dispose();
+    _url = displayImageUrl(null, widget.product);
+    if (_url == null) _resolveHost();
   }
 
   @override
   void didUpdateWidget(ProductPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if ('${oldWidget.product['id']}' != '${widget.product['id']}' || productImageHint(oldWidget.product) != productImageHint(widget.product)) {
-      _file = null;
+    final next = displayImageUrl(null, widget.product);
+    if (next != null) {
+      _url = next;
+      return;
+    }
+    if ('${oldWidget.product['id']}' != '${widget.product['id']}' || oldWidget.product['image_url'] != widget.product['image_url']) {
       _url = null;
-      _load();
+      _resolveHost();
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _resolveHost() async {
     String? host;
     try {
       host = await SessionStore().getHost();
     } catch (_) {}
-    final url = absoluteProductImageUrl(host, widget.product);
-    final file = await ProductImages.fileFor(widget.dio, widget.product);
-    if (!mounted) return;
-    setState(() {
-      _url = url;
-      _file = file;
-    });
-  }
-
-  Widget _cachedOrColor() {
-    final file = _file;
-    if (file == null) return ColoredBox(color: widget.fallback);
-    return Image.file(
-      file,
-      fit: BoxFit.cover,
-      errorBuilder: (context, error, stack) => ColoredBox(color: widget.fallback),
-    );
+    final url = displayImageUrl(host, widget.product);
+    if (!mounted || url == null || url == _url) return;
+    setState(() => _url = url);
   }
 
   @override
   Widget build(BuildContext context) {
-    final url = _url;
-    if (url == null) return _cachedOrColor();
+    final url = _url ?? displayImageUrl(null, widget.product);
+    if (url == null) return ColoredBox(color: widget.fallback);
     return Image.network(
       url,
       fit: BoxFit.cover,
       gaplessPlayback: true,
-      errorBuilder: (context, error, stack) => _cachedOrColor(),
-      loadingBuilder: (context, child, progress) => progress == null ? child : _cachedOrColor(),
+      headers: const {'Accept': '*/*'},
+      errorBuilder: (context, error, stack) => ColoredBox(color: widget.fallback),
+      loadingBuilder: (context, child, progress) => progress == null ? child : ColoredBox(color: widget.fallback),
     );
   }
 }
