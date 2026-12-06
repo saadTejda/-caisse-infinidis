@@ -105,6 +105,21 @@ class ProductImages {
     }
   }
 
+  static Future<void> keepOnly(Iterable<Object?> ids) async {
+    final keep = ids.map((id) => '$id').toSet();
+    try {
+      final folder = await _dir();
+      await for (final entry in folder.list()) {
+        if (entry is! File) continue;
+        final name = p.basename(entry.path);
+        final id = name.split('_').first.split('.').first;
+        if (keep.contains(id)) continue;
+        try {
+          await entry.delete();
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
   static Future<void> forget(Object id) async {
     final folder = await _dir();
     await for (final entry in folder.list()) {

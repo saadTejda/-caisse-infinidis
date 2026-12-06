@@ -35,16 +35,27 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
       _busy = true;
       _error = null;
     });
-    try {
-      final dio = ref.read(dioProvider);
-      final categories = await dio.get('/api/v1/categories');
-      final products = await dio.get('/api/v1/products');
-        final rows = apiList(products.data);
+    final online = ref.read(onlineProvider).valueOrNull == true;
+    if (!online) {
+      final sync = ref.read(syncServiceProvider);
+      final products = await sync.catalog();
+      final categories = await sync.categories();
+      if (!mounted) return;
       setState(() {
-        _categories = apiList(categories.data);
-        _products = rows;
+        _products = products.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+        _categories = categories;
+        _busy = false;
       });
-      ProductImages.prefetch(dio, rows);
+      return;
+    }
+    try {
+      final fresh = await ref.read(syncServiceProvider).replaceWebCatalog();
+      if (!mounted) return;
+      setState(() {
+        _categories = fresh.categories;
+        _products = fresh.products;
+      });
+      ProductImages.prefetch(ref.read(dioProvider), fresh.products);
     } on DioException catch (error) {
       setState(() => _error = apiMessage(error));
     } finally {
@@ -240,10 +251,15 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
     }
     setState(() => _busy = true);
     try {
-      await ref.read(syncServiceProvider).bootstrap();
+      final fresh = await ref.read(syncServiceProvider).replaceWebCatalog();
       await ProductImages.clearMisses();
-      await _load();
-      final count = await ProductImages.prefetch(ref.read(dioProvider), _products);
+      await ProductImages.keepOnly(fresh.products.map((product) => product['id']));
+      if (!mounted) return;
+      setState(() {
+        _categories = fresh.categories;
+        _products = fresh.products;
+      });
+      final count = await ProductImages.prefetch(ref.read(dioProvider), fresh.products);
       _toast(count == 0 ? 'Aucune photo reçue du serveur.' : 'Produits synchronisés · $count photo${count > 1 ? 's' : ''}.');
     } catch (_) {
       _toast('Synchronisation des produits impossible.');
@@ -269,6 +285,8 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
       children: [
         if (_error != null) Text(_error!, style: const TextStyle(color: PosColors.danger)),
         if (_busy) const LinearProgressIndicator(),
+        const Text('Les produits et les catégories se modifient sur le site.', style: TextStyle(color: PosColors.muted)),
+        const SizedBox(height: 8),
         const Text('Catégories', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
         const SizedBox(height: 8),
         Wrap(
@@ -276,13 +294,10 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
           runSpacing: 8,
           children: [
             for (final category in _categories)
-              InputChip(
+              Chip(
                 label: Text('${category['name']}'),
                 avatar: Icon(Icons.circle, size: 10, color: category['is_active'] == false ? PosColors.muted : PosColors.success),
-                onPressed: () => _saveCategory(category),
-                onDeleted: () => _deleteCategory(category),
               ),
-            ActionChip(avatar: const Icon(Icons.add, size: 18), label: const Text('Catégorie'), onPressed: () => _saveCategory()),
           ],
         ),
         const SizedBox(height: 16),
@@ -291,8 +306,6 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
             const Text('Produits', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
             const Spacer(),
             FilledButton.icon(onPressed: _busy ? null : _syncProducts, icon: const Icon(Icons.sync), label: const Text('Synchroniser')),
-            const SizedBox(width: 8),
-            FilledButton.icon(onPressed: () => _saveProduct(), icon: const Icon(Icons.add), label: const Text('Produit')),
           ],
         ),
         const SizedBox(height: 8),
@@ -323,7 +336,6 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
         side: const BorderSide(color: PosColors.line),
       ),
       child: ListTile(
-        onTap: () => _saveProduct(product),
         leading: ClipRRect(
           borderRadius: BorderRadius.circular(8),
           child: SizedBox(
@@ -344,21 +356,6 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
                 Text('${price ?? '—'} DH', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
                 if (stock != null) Text('Stock $stock', style: const TextStyle(color: PosColors.muted, fontSize: 12)),
               ],
-            ),
-            IconButton(tooltip: 'Stock', icon: const Icon(Icons.inventory_2_outlined), onPressed: () => _stock(product)),
-            IconButton(tooltip: 'Mouvements', icon: const Icon(Icons.history), onPressed: () => _movements(product)),
-            IconButton(tooltip: 'Image', icon: const Icon(Icons.image_outlined), onPressed: () => _image(product)),
-            IconButton(
-              tooltip: 'Supprimer',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () async {
-                try {
-                  await ref.read(dioProvider).delete('/api/v1/products/${product['id']}');
-                  await _load();
-                } on DioException catch (error) {
-                  _toast(apiMessage(error));
-                }
-              },
             ),
           ],
         ),

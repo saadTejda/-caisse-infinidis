@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../api/api_error.dart';
 import '../db/local_store.dart';
 
 class SyncService {
@@ -36,6 +37,38 @@ class SyncService {
       return raw;
     }
     return const [];
+  }
+
+  Future<List<Map<String, dynamic>>> categories() async {
+    final raw = await _store.getJson('categories');
+    if (raw is! List) return const [];
+    return [for (final item in raw) if (item is Map) Map<String, dynamic>.from(item)];
+  }
+
+  /// Remplace tout le catalogue local par les listes du site.
+  Future<({List<Map<String, dynamic>> products, List<Map<String, dynamic>> categories})> replaceWebCatalog() async {
+    final categories = apiList((await _dio.get('/api/v1/categories')).data);
+    final products = apiList((await _dio.get('/api/v1/products')).data);
+    final names = {for (final category in categories) '${category['id']}': '${category['name'] ?? ''}'};
+    final positions = {for (final category in categories) '${category['id']}': category['position'] ?? category['sort']};
+    final normalized = [
+      for (final product in products)
+        {
+          ...product,
+          'category_name': '${product['category_name'] ?? names['${product['category_id']}'] ?? 'Autres'}',
+          'category_position': product['category_position'] ?? positions['${product['category_id']}'],
+        },
+    ];
+    try {
+      await _store.putJson('catalog', normalized);
+      await _store.putJson('categories', categories);
+      final boot = await cachedBootstrap();
+      if (boot != null) {
+        boot['catalog'] = normalized;
+        await _store.putJson('bootstrap', boot);
+      }
+    } catch (_) {}
+    return (products: normalized, categories: categories);
   }
 
   Future<Map<String, dynamic>> settings() async {

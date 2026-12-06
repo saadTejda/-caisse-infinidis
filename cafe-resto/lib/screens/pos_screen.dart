@@ -178,9 +178,12 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     setState(() => _loading = true);
     try {
       await ref.read(syncServiceProvider).bootstrap();
+      final fresh = await ref.read(syncServiceProvider).replaceWebCatalog();
       await ProductImages.clearMisses();
-      await _reloadCatalog();
-      final count = await ProductImages.prefetch(ref.read(dioProvider), _catalog.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList());
+      await ProductImages.keepOnly(fresh.products.map((product) => product['id']));
+      if (!mounted) return;
+      setState(() => _catalog = fresh.products);
+      final count = await ProductImages.prefetch(ref.read(dioProvider), fresh.products);
       if (!mounted) return;
       setState(() => _error = null);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_photoMessage(count))));

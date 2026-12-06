@@ -115,15 +115,19 @@ class _PosShellState extends ConsumerState<PosShell> {
   Future<void> _sync() async {
     try {
       final synced = await ref.read(orderQueueProvider).flush();
-      if (_user.can('pos.access')) await ref.read(syncServiceProvider).bootstrap();
-      await ProductImages.clearMisses();
-      final catalog = await ref.read(syncServiceProvider).catalog();
-      final products = catalog.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
-      final count = await ProductImages.prefetch(ref.read(dioProvider), products);
-      await _refreshHeader();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sync OK ($synced) · ${count == 0 ? 'aucune photo' : '$count photo${count > 1 ? 's' : ''}'}')));
-      setState(() => _refreshToken++);
+      if (_user.can('pos.access')) {
+        await ref.read(syncServiceProvider).bootstrap();
+        final fresh = await ref.read(syncServiceProvider).replaceWebCatalog();
+        await ProductImages.clearMisses();
+        await ProductImages.keepOnly(fresh.products.map((product) => product['id']));
+        final count = await ProductImages.prefetch(ref.read(dioProvider), fresh.products);
+        await _refreshHeader();
+        if (!mounted) return;
+        final photos = count == 0 ? 'aucune photo' : '$count photo${count > 1 ? 's' : ''}';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sync OK ($synced) · $photos')));
+        setState(() => _refreshToken++);
+        return;
+      }
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sync échouée: $error')));
