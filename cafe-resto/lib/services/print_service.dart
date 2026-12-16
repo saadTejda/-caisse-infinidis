@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../api/api_client.dart';
 import '../printing/ticket_builder.dart';
 import '../printing/ticket_printer.dart';
 import '../printing/ticket_printer_store.dart';
@@ -164,7 +166,8 @@ class PrintService with WidgetsBindingObserver {
             settings['pos.auto_print'] == '1' ||
             settings['pos.auto_print'] == 'true');
     if (receipt != null && receipt.enabled && autoPrint) {
-      await _sendQuiet(() => _sendLocal(receipt, _localTicket(receipt, title: businessName, lines: receiptLines, footer: footer, reference: publicRef)));
+      final logo = await _logoRaster(settings, receipt.paper);
+      await _sendQuiet(() => _sendLocal(receipt, _localTicket(receipt, title: businessName, lines: receiptLines, footer: footer, reference: publicRef, logo: logo, receiptCut: true)));
     }
     if (openDrawer && receipt != null && receipt.enabled && receipt.drawer) {
       await _sendQuiet(() => _pulseDrawer(receipt));
@@ -250,8 +253,11 @@ class PrintService with WidgetsBindingObserver {
     required List<String> lines,
     String? footer,
     String? reference,
+    ({int widthBytes, int height, List<int> data})? logo,
+    bool receiptCut = false,
   }) {
     final ticket = TicketBuilder(printer)..init();
+    if (logo != null) ticket.image(logo.widthBytes, logo.height, logo.data);
     ticket.text(title, alignTo: 'center', strong: true);
     ticket.hr();
     for (final line in lines) {
@@ -261,10 +267,80 @@ class PrintService with WidgetsBindingObserver {
       ticket.barcode(reference);
     }
     ticket.hr();
-    if (footer != null && footer.trim().isNotEmpty) ticket.text(footer.trim(), alignTo: 'center');
-    ticket.feed(3);
-    if (printer.cut) ticket.cut();
+    if (footer != null && footer.trim().isNotEmpty) {
+      if (receiptCut) ticket.feed(1);
+      ticket.text(footer.trim(), alignTo: 'center');
+    }
+    if (receiptCut) {
+      ticket.feed(5);
+      ticket.forceCut();
+    } else {
+      ticket.feed(3);
+      if (printer.cut) ticket.cut();
+    }
     return Uint8List.fromList(ticket.bytes);
+  }
+
+  Future<({int widthBytes, int height, List<int> data})?> _logoRaster(Map<String, dynamic> settings, int paper) async {
+    final raw = await _downloadLogo(settings);
+    if (raw == null) return null;
+    try {
+      final dots = paper >= 80 ? 576 : 384;
+      var codec = await ui.instantiateImageCodec(raw, targetWidth: dots);
+      var frame = await codec.getNextFrame();
+      var image = frame.image;
+      if (image.height > 180) {
+        final height = image.height;
+        image.dispose();
+        final width = (dots * 180 / height).round().clamp(64, dots);
+        codec = await ui.instantiateImageCodec(raw, targetWidth: width);
+        frame = await codec.getNextFrame();
+        image = frame.image;
+      }
+      final pixels = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final width = image.width;
+      final height = image.height;
+      image.dispose();
+      if (pixels == null || width == 0 || height == 0) return null;
+      return (widthBytes: (width + 7) ~/ 8, height: height, data: escPosRaster(width, height, pixels.buffer.asUint8List()));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Uint8List?> _downloadLogo(Map<String, dynamic> settings) async {
+    var url = '${settings['business.logo_url'] ?? ''}'.trim();
+    if (url.isEmpty || url == 'null') return null;
+    if (url.startsWith('/')) {
+      String? host;
+      try {
+        host = (await SessionStore().getHost())?.trim().replaceAll(RegExp(r'/+$'), '');
+      } catch (_) {}
+      if (host == null || host.isEmpty) return null;
+      url = '$host$url';
+    }
+    if (!url.startsWith('http://') && !url.startsWith('https://')) return null;
+    final client = HttpClient();
+    try {
+      client.connectionTimeout = const Duration(seconds: 6);
+      final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 6));
+      request.headers.set(HttpHeaders.acceptHeader, '*/*');
+      final response = await request.close().timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) {
+        await response.drain<void>();
+        return null;
+      }
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in response.timeout(const Duration(seconds: 8))) {
+        builder.add(chunk);
+      }
+      final bytes = builder.takeBytes();
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   Future<void> printTest(TicketPrinter printer) async {

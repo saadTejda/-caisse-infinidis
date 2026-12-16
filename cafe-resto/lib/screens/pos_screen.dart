@@ -13,6 +13,16 @@ import '../widgets/match_text.dart';
 import '../widgets/product_photo.dart';
 import 'pos_dialogs.dart';
 
+double posCartWidth(double width) {
+  if (width >= 1000) return 380;
+  final value = width * 0.32;
+  if (value < 240) return 240;
+  if (value > 300) return 300;
+  return value;
+}
+
+double posTileWidth(double width) => width >= 1000 ? 168 : 112;
+
 class PosScreen extends ConsumerStatefulWidget {
   const PosScreen({
     super.key,
@@ -597,11 +607,16 @@ class _PosScreenState extends ConsumerState<PosScreen> {
           _header(),
           if (_salesBlocked) _drawerBanner(),
           Expanded(
-            child: Row(
-              children: [
-                Expanded(child: _catalogPane()),
-                _orderPane(canPay),
-              ],
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 1000;
+                return Row(
+                  children: [
+                    Expanded(child: _catalogPane(tile: posTileWidth(constraints.maxWidth), ratio: wide ? 0.82 : 1)),
+                    _orderPane(canPay, width: posCartWidth(constraints.maxWidth)),
+                  ],
+                );
+              },
             ),
           ),
         ],
@@ -837,7 +852,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     );
   }
 
-  Widget _catalogPane() {
+  Widget _catalogPane({required double tile, required double ratio}) {
     return Column(
       children: [
         SizedBox(
@@ -855,7 +870,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final cols = (constraints.maxWidth / 168).floor().clamp(2, 8);
+              final cols = (constraints.maxWidth / tile).floor().clamp(2, 8);
               if (_products.isEmpty) {
                 final filtered = _search.text.trim().isNotEmpty || _stockOnly || _category != null;
                 return Center(
@@ -866,7 +881,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: cols,
-                  childAspectRatio: 0.82,
+                  childAspectRatio: ratio,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
                 ),
@@ -1025,10 +1040,10 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     );
   }
 
-  Widget _orderPane(bool canPay) {
+  Widget _orderPane(bool canPay, {required double width}) {
     final countLabel = _articleCount <= 1 ? '$_articleCount article' : '$_articleCount articles';
     return Container(
-      width: 380,
+      width: width,
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(left: BorderSide(color: PosColors.line)),

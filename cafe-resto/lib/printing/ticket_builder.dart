@@ -85,6 +85,19 @@ class TicketBuilder {
 
   void feed(int lines) => bytes.addAll([_esc, 0x64, lines]);
 
+  /// Image noir et blanc. `widthBytes` est le nombre d’octets par ligne (8 points chacun).
+  void image(int widthBytes, int height, List<int> data) {
+    if (widthBytes <= 0 || height <= 0 || data.isEmpty) return;
+    align('center');
+    bytes.addAll([_gs, 0x76, 0x30, 0x00, widthBytes & 0xFF, (widthBytes >> 8) & 0xFF, height & 0xFF, (height >> 8) & 0xFF]);
+    bytes.addAll(data);
+    bytes.add(0x0A);
+    align('left');
+  }
+
+  /// Avance jusqu’au couteau puis coupe, même si le profil a la coupe désactivée.
+  void forceCut() => bytes.addAll([_gs, 0x56, 0x42, 0x00]);
+
   void drawer() => bytes.addAll([_esc, 0x70, config.drawerPin == 1 ? 0x01 : 0x00, 0x19, 0xFA]);
 
   void cut() {
@@ -156,4 +169,20 @@ class TicketBuilder {
     }
     return out.toString();
   }
+}
+
+/// Points noirs pour `GS v 0`. Un pixel transparent ou clair reste blanc.
+List<int> escPosRaster(int width, int height, List<int> rgba) {
+  final widthBytes = (width + 7) ~/ 8;
+  final data = List<int>.filled(widthBytes * height, 0);
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final index = (y * width + x) * 4;
+      if (index + 3 >= rgba.length) continue;
+      final lum = (rgba[index] * 30 + rgba[index + 1] * 59 + rgba[index + 2] * 11) ~/ 100;
+      if (rgba[index + 3] <= 40 || lum >= 170) continue;
+      data[y * widthBytes + (x >> 3)] |= 0x80 >> (x & 7);
+    }
+  }
+  return data;
 }
