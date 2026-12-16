@@ -143,6 +143,7 @@ class PrintService with WidgetsBindingObserver {
     String? taxLine,
     String? address,
     String? phone,
+    String? logoUrl,
     bool openDrawer = false,
     bool kitchen = true,
   }) async {
@@ -170,7 +171,7 @@ class PrintService with WidgetsBindingObserver {
             settings['pos.auto_print'] == '1' ||
             settings['pos.auto_print'] == 'true');
     if (receipt != null && receipt.enabled && autoPrint) {
-      final logo = await _logoRaster(settings, receipt.paper);
+      final logo = await _logoRaster(settings, receipt.paper, logoUrl: logoUrl);
       await _sendQuiet(() => _sendLocal(receipt, _localTicket(receipt, title: businessName, lines: receiptLines, footer: footer, reference: publicRef, logo: logo, receiptCut: true, address: shopAddress, phone: shopPhone)));
     }
     if (openDrawer && receipt != null && receipt.enabled && receipt.drawer) {
@@ -280,7 +281,7 @@ class PrintService with WidgetsBindingObserver {
       ticket.text(footer.trim(), alignTo: 'center');
     }
     if (receiptCut) {
-      ticket.feed(5);
+      ticket.feed(2);
       ticket.forceCut();
     } else {
       ticket.feed(3);
@@ -297,18 +298,19 @@ class PrintService with WidgetsBindingObserver {
     return '';
   }
 
-  Future<({int widthBytes, int height, List<int> data})?> _logoRaster(Map<String, dynamic> settings, int paper) async {
-    final raw = await _downloadLogo(settings);
+  Future<({int widthBytes, int height, List<int> data})?> _logoRaster(Map<String, dynamic> settings, int paper, {String? logoUrl}) async {
+    final raw = await _downloadLogo(settings, logoUrl: logoUrl);
     if (raw == null) return null;
     try {
-      final dots = paper >= 80 ? 576 : 384;
-      var codec = await ui.instantiateImageCodec(raw, targetWidth: dots);
+      final paperDots = paper >= 80 ? 576 : 384;
+      const maxWidth = 200;
+      var codec = await ui.instantiateImageCodec(raw, targetWidth: maxWidth);
       var frame = await codec.getNextFrame();
       var image = frame.image;
-      if (image.height > 180) {
+      if (image.height > 140) {
         final height = image.height;
         image.dispose();
-        final width = (dots * 180 / height).round().clamp(64, dots);
+        final width = (maxWidth * 140 / height).round().clamp(48, maxWidth);
         codec = await ui.instantiateImageCodec(raw, targetWidth: width);
         frame = await codec.getNextFrame();
         image = frame.image;
@@ -318,14 +320,31 @@ class PrintService with WidgetsBindingObserver {
       final height = image.height;
       image.dispose();
       if (pixels == null || width == 0 || height == 0) return null;
-      return (widthBytes: (width + 7) ~/ 8, height: height, data: escPosRaster(width, height, pixels.buffer.asUint8List()));
+      final rgba = pixels.buffer.asUint8List(pixels.offsetInBytes, pixels.lengthInBytes);
+      return _centerOnPaper(paperDots, width, height, escPosRaster(width, height, rgba));
     } catch (_) {
       return null;
     }
   }
 
-  Future<Uint8List?> _downloadLogo(Map<String, dynamic> settings) async {
-    var url = '${settings['business.logo_url'] ?? ''}'.trim();
+  ({int widthBytes, int height, List<int> data}) _centerOnPaper(int paperDots, int width, int height, List<int> rows) {
+    final srcBytes = (width + 7) ~/ 8;
+    final paperBytes = paperDots ~/ 8;
+    if (srcBytes >= paperBytes) {
+      return (widthBytes: srcBytes, height: height, data: rows);
+    }
+    final left = (paperBytes - srcBytes) ~/ 2;
+    final data = List<int>.filled(paperBytes * height, 0);
+    for (var y = 0; y < height; y++) {
+      for (var x = 0; x < srcBytes; x++) {
+        data[y * paperBytes + left + x] = rows[y * srcBytes + x];
+      }
+    }
+    return (widthBytes: paperBytes, height: height, data: data);
+  }
+
+  Future<Uint8List?> _downloadLogo(Map<String, dynamic> settings, {String? logoUrl}) async {
+    var url = _shopLine(logoUrl, settings, 'logo_url');
     if (url.isEmpty || url == 'null') return null;
     if (url.startsWith('/')) {
       String? host;

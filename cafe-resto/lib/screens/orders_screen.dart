@@ -127,6 +127,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
           orderType: '${order['type'] ?? ''}',
           address: '${business['address'] ?? ''}',
           phone: '${business['phone'] ?? ''}',
+          logoUrl: '${business['logo_url'] ?? ''}',
           kitchen: false,
           openDrawer: false,
         );

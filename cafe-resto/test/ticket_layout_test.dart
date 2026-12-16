@@ -22,13 +22,13 @@ void main() {
     ticket.hr();
     ticket.feed(1);
     ticket.text('Merci de votre visite', alignTo: 'center');
-    ticket.feed(5);
+    ticket.feed(2);
     ticket.forceCut();
     final bytes = ticket.bytes;
     expect(bytes.sublist(bytes.length - 4), [0x1D, 0x56, 0x42, 0x00]);
     var fed = false;
     for (var i = 0; i < bytes.length - 2; i++) {
-      if (bytes[i] == 0x1B && bytes[i + 1] == 0x64 && bytes[i + 2] == 5) fed = true;
+      if (bytes[i] == 0x1B && bytes[i + 1] == 0x64 && bytes[i + 2] == 2) fed = true;
     }
     expect(fed, isTrue);
   });

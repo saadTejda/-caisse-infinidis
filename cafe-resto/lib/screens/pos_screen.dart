@@ -552,6 +552,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               taxLine: order is Map && order['tax_enabled'] == true ? 'TVA ${order['tax_total']}' : null,
               address: '${business['address'] ?? ''}',
               phone: '${business['phone'] ?? ''}',
+              logoUrl: '${business['logo_url'] ?? ''}',
               openDrawer: _payment == 'cash',
             );
       } catch (_) {
