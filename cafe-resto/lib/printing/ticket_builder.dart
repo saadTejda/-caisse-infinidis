@@ -45,7 +45,7 @@ class TicketBuilder {
     text(l.padRight(cols - r.length) + r, strong: strong);
   }
 
-  void wrap(String value) {
+  void wrap(String value, {String alignTo = 'left'}) {
     final words = _clean(value).split(RegExp(r'\s+'));
     var line = '';
     for (final word in words) {
@@ -54,15 +54,15 @@ class TicketBuilder {
       } else if (line.length + 1 + word.length <= cols) {
         line = '$line $word';
       } else {
-        text(line);
+        text(line, alignTo: alignTo);
         line = word;
       }
       while (line.length > cols) {
-        text(line.substring(0, cols));
+        text(line.substring(0, cols), alignTo: alignTo);
         line = line.substring(cols);
       }
     }
-    if (line.isNotEmpty) text(line);
+    if (line.isNotEmpty) text(line, alignTo: alignTo);
   }
 
   void hr() => text('-' * cols);

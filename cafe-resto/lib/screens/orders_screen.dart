@@ -118,12 +118,15 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
             'line_total': raw['line_total'],
           },
     ];
+    final business = order['business'] is Map ? Map<String, dynamic>.from(order['business'] as Map) : const <String, dynamic>{};
     await ref.read(printServiceProvider).printSale(
           settings: settings,
           publicRef: '${order['public_ref'] ?? order['id'] ?? ''}',
           cartLines: lines,
           total: '${order['total'] ?? ''}',
           orderType: '${order['type'] ?? ''}',
+          address: '${business['address'] ?? ''}',
+          phone: '${business['phone'] ?? ''}',
           kitchen: false,
           openDrawer: false,
         );

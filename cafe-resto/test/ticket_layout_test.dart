@@ -33,6 +33,19 @@ void main() {
     expect(fed, isTrue);
   });
 
+  test('l’adresse et le téléphone passent sous le nom', () {
+    final printer = TicketPrinter.fromServer({
+      'pos.receipt_printer_enabled': true,
+      'pos.receipt_printer_paper_width': '58',
+    }, 'receipt');
+    final ticket = TicketBuilder(printer)..init();
+    ticket.text('Bienvenue chez nous LO9MA', alignTo: 'center', strong: true);
+    ticket.wrap('Hay el ghofran , jardin ghofran', alignTo: 'center');
+    ticket.text('0720636430', alignTo: 'center');
+    expect(_containsText(ticket.bytes, 'Hay el ghofran , jardin'), isTrue);
+    expect(_containsText(ticket.bytes, '0720636430'), isTrue);
+  });
+
   test('un pixel noir devient un point imprimé', () {
     final rgba = List<int>.filled(8 * 4, 255);
     rgba[0] = 0;
@@ -44,4 +57,19 @@ void main() {
     ticket.image(1, 1, [0x80]);
     expect(ticket.bytes.contains(0x76), isTrue);
   });
+}
+
+bool _containsText(List<int> bytes, String value) {
+  final needle = value.codeUnits;
+  for (var i = 0; i <= bytes.length - needle.length; i++) {
+    var same = true;
+    for (var j = 0; j < needle.length; j++) {
+      if (bytes[i + j] != needle[j]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return true;
+  }
+  return false;
 }

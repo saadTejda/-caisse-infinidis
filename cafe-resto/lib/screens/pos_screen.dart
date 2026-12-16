@@ -541,6 +541,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       }
 
       try {
+        final business = order is Map && order['business'] is Map ? Map<String, dynamic>.from(order['business'] as Map) : const <String, dynamic>{};
         await ref.read(printServiceProvider).printSale(
               settings: _settings,
               publicRef: publicRef,
@@ -549,6 +550,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
               orderType: _orderType,
               kitchenNote: note.isEmpty ? null : note,
               taxLine: order is Map && order['tax_enabled'] == true ? 'TVA ${order['tax_total']}' : null,
+              address: '${business['address'] ?? ''}',
+              phone: '${business['phone'] ?? ''}',
               openDrawer: _payment == 'cash',
             );
       } catch (_) {

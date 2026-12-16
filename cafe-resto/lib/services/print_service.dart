@@ -141,11 +141,15 @@ class PrintService with WidgetsBindingObserver {
     required String orderType,
     String? kitchenNote,
     String? taxLine,
+    String? address,
+    String? phone,
     bool openDrawer = false,
     bool kitchen = true,
   }) async {
     final businessName = '${settings['business.name'] ?? 'Caisse'}';
     final footer = '${settings['business.ticket_footer'] ?? ''}';
+    final shopAddress = _shopLine(address, settings, 'address');
+    final shopPhone = _shopLine(phone, settings, 'phone');
     final receiptLines = <String>[
       'Ref: $publicRef',
       'Type: $orderType',
@@ -167,7 +171,7 @@ class PrintService with WidgetsBindingObserver {
             settings['pos.auto_print'] == 'true');
     if (receipt != null && receipt.enabled && autoPrint) {
       final logo = await _logoRaster(settings, receipt.paper);
-      await _sendQuiet(() => _sendLocal(receipt, _localTicket(receipt, title: businessName, lines: receiptLines, footer: footer, reference: publicRef, logo: logo, receiptCut: true)));
+      await _sendQuiet(() => _sendLocal(receipt, _localTicket(receipt, title: businessName, lines: receiptLines, footer: footer, reference: publicRef, logo: logo, receiptCut: true, address: shopAddress, phone: shopPhone)));
     }
     if (openDrawer && receipt != null && receipt.enabled && receipt.drawer) {
       await _sendQuiet(() => _pulseDrawer(receipt));
@@ -253,12 +257,16 @@ class PrintService with WidgetsBindingObserver {
     required List<String> lines,
     String? footer,
     String? reference,
+    String? address,
+    String? phone,
     ({int widthBytes, int height, List<int> data})? logo,
     bool receiptCut = false,
   }) {
     final ticket = TicketBuilder(printer)..init();
     if (logo != null) ticket.image(logo.widthBytes, logo.height, logo.data);
     ticket.text(title, alignTo: 'center', strong: true);
+    if (address != null && address.trim().isNotEmpty) ticket.wrap(address.trim(), alignTo: 'center');
+    if (phone != null && phone.trim().isNotEmpty) ticket.text(phone.trim(), alignTo: 'center');
     ticket.hr();
     for (final line in lines) {
       ticket.wrap(line);
@@ -279,6 +287,14 @@ class PrintService with WidgetsBindingObserver {
       if (printer.cut) ticket.cut();
     }
     return Uint8List.fromList(ticket.bytes);
+  }
+
+  String _shopLine(String? explicit, Map<String, dynamic> settings, String field) {
+    final given = '${explicit ?? ''}'.trim();
+    if (given.isNotEmpty && given != 'null') return given;
+    final stored = '${settings['business.$field'] ?? ''}'.trim();
+    if (stored.isNotEmpty && stored != 'null') return stored;
+    return '';
   }
 
   Future<({int widthBytes, int height, List<int> data})?> _logoRaster(Map<String, dynamic> settings, int paper) async {
